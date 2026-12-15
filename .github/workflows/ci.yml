@@ -1,0 +1,80 @@
+name: Python Docker CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "app.py"
+      - "tests/**"
+      - "Dockerfile"
+      - "compose.yaml"
+      - ".dockerignore"
+      - ".github/workflows/ci.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "app.py"
+      - "tests/**"
+      - "Dockerfile"
+      - "compose.yaml"
+      - ".dockerignore"
+      - ".github/workflows/ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: python-docker-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Run Python unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
+
+  container:
+    name: Build and smoke-test Docker image
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Build Docker image
+        run: docker build --tag python-docker-demo:ci .
+
+      - name: Start container
+        run: docker run --detach --name python-docker-demo-ci --publish 8000:8000 python-docker-demo:ci
+
+      - name: Verify HTTP endpoints
+        run: |
+          for attempt in {1..15}; do
+            if curl --fail --silent http://127.0.0.1:8000/health; then
+              break
+            fi
+            if [ "$attempt" -eq 15 ]; then
+              docker logs python-docker-demo-ci
+              exit 1
+            fi
+            sleep 2
+          done
+          curl --fail --silent http://127.0.0.1:8000/ | grep -q "python-docker-demo"
+
+      - name: Show container health
+        run: docker inspect --format='{{.State.Health.Status}}' python-docker-demo-ci
+
+      - name: Clean up container
+        if: always()
+        run: docker rm --force python-docker-demo-ci || true
