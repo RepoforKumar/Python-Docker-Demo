@@ -1,0 +1,19 @@
+services:
+  app:
+    build:
+      context: .
+    image: python-docker-demo:local
+    container_name: python-docker-demo
+    ports:
+      - "8000:8000"
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 128m
+    cpus: 0.5
+    restart: unless-stopped
